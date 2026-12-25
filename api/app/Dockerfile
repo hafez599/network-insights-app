@@ -11,4 +11,5 @@ WORKDIR /srv
 COPY --from=builder /venv /venv
 COPY app ./app
 USER 10001
+EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
