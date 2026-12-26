@@ -59,25 +59,25 @@ jobs:
         if: github.event_name == 'push'
         run: docker push "$IMAGE:$GITHUB_SHA"
 
-  deploy:
-    needs: image
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ github.repository_owner }}/network-insights-gitops
-          token: ${{ secrets.GITOPS_TOKEN }}
-      - name: Update the image tag
-        working-directory: apps/nginx
-        run: |
-          kustomize edit set image "web=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/network-web:$GITHUB_SHA"
-          git config user.name ci-bot
-          git config user.email ci-bot@users.noreply.github.com
-          git diff --quiet && exit 0
-          git commit -am "web: deploy $GITHUB_SHA"
-          for attempt in 1 2 3; do
-            git pull --rebase && git push && exit 0
-            sleep 5
-          done
-          exit 1
+#   deploy:
+#     needs: image
+#     if: github.event_name == 'push'
+#     runs-on: ubuntu-latest
+#     steps:
+#       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+#         with:
+#           repository: ${{ github.repository_owner }}/network-insights-gitops
+#           token: ${{ secrets.GITOPS_TOKEN }}
+#       - name: Update the image tag
+#         working-directory: apps/nginx
+#         run: |
+#           kustomize edit set image "web=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/network-web:$GITHUB_SHA"
+#           git config user.name ci-bot
+#           git config user.email ci-bot@users.noreply.github.com
+#           git diff --quiet && exit 0
+#           git commit -am "web: deploy $GITHUB_SHA"
+#           for attempt in 1 2 3; do
+#             git pull --rebase && git push && exit 0
+#             sleep 5
+#           done
+#           exit 1
