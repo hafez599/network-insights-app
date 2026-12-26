@@ -31,7 +31,7 @@ class Stats:
                 "predicted_drops": self.predicted_drops,
                 "average_drop_probability": round(average, 4),
             }
-
+# hafoza
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
