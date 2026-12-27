@@ -67,3 +67,4 @@ def stats(request: Request):
         "model_version": request.app.state.model.version,
         **request.app.state.stats.snapshot(),
     }
+# hafozaa
