@@ -4,3 +4,4 @@
 .venv
 mlflow.dbS
 /presentation
+/.vscode

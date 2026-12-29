@@ -3,7 +3,8 @@
 The project creates synthetic mobile network-session data, trains a binary
 classifier to predict dropped sessions, and serves predictions through a
 FastAPI service and a static web form. The API loads the model from an MLflow
-registry. The web container uses Nginx to serve the page and proxy API calls.
+registry. The web container uses Nginx to serve the page. In Kubernetes, the
+gateway routes API calls straight to FastAPI.
 
 ## Architecture and data flow
 
@@ -12,8 +13,8 @@ registry. The web container uses Nginx to serve the page and proxy API calls.
    logs a run, and registers the model with MLflow.
 3. The API loads `MODEL_NAME` and `MODEL_VERSION` from the MLflow registry at
    startup.
-4. The browser sends session features to Nginx. Nginx proxies `/predict` to
-   FastAPI. The API validates the input, calls the model, records process-local
+4. The browser sends session features to the gateway, which routes `/predict`
+   to FastAPI. The API validates the input, calls the model, records process-local
    statistics, and returns a probability and boolean decision.
 5. GitHub Actions builds API and web images and updates image references in a
    separate GitOps repository. Deployment manifests are not in this repo.
@@ -22,9 +23,9 @@ registry. The web container uses Nginx to serve the page and proxy API calls.
 flowchart LR
   G["Generate synthetic data"] --> CSV["sessions.csv"] --> T["Train model"]
   T --> M["MLflow registry<br/>external service"] --> A["FastAPI"]
-  B["Browser"] --> W["Nginx web"]
-  W -->|/predict /health /stats| A
-  A --> W --> B
+  B["Browser"] --> GW["Gateway, GitOps repository"]
+  GW -->|/| W["Nginx web"]
+  GW -->|/predict /health /stats| A
   P["Prometheus, external"] -.->|scrape /metrics| A
   CI["GitHub Actions"] --> GHCR["GHCR images"]
   CI --> GitOps["Separate GitOps repository"]
@@ -34,7 +35,7 @@ flowchart LR
 
 | Area | Components and use |
 |---|---|
-| Frontend | HTML, CSS, browser JavaScript; Nginx serves the page and proxies selected paths. |
+| Frontend | HTML, CSS, browser JavaScript; Nginx serves the page. |
 | Backend | Python 3.13, FastAPI, Uvicorn, Pydantic. |
 | ML / MLOps | NumPy, pandas, scikit-learn, MLflow, skops. |
 | Containers | Docker; separate API and web images. No Compose file. |
@@ -98,7 +99,6 @@ The `api/.env` file contains the names `MODEL_VERSION` and
 | `MODEL_VERSION` | API | Required; e.g. registered version `1` | Version passed to `models:/<MODEL_NAME>/<MODEL_VERSION>`. |
 | `MODEL_NAME` | API | `drop-predictor` | Registered model name. |
 | `MLFLOW_TRACKING_URI` | Training / API | Training default: `http://localhost:5000`; API must reach the registry | MLflow tracking and model/artifact access. The API code does not set an explicit URI. |
-| `API_UPSTREAM` | Web container | `api:8000` | Nginx upstream for `/predict`, `/stats`, and `/health`. |
 | `PYTHONUNBUFFERED` | API container | `1` | Makes Python output unbuffered. |
 | `PATH` | API container | `/venv/bin:$PATH` | Selects the virtual-environment executables. |
 | `GITOPS_TOKEN` | GitHub Actions secret | Required by deploy job | Checks out and pushes commits to `network-insights-gitops`. |
@@ -139,7 +139,7 @@ docker run -d --name api --network network-insights -p 8000:8000 \
   -e MODEL_VERSION="$MODEL_VERSION" -e MODEL_NAME=drop-predictor \
   -e MLFLOW_TRACKING_URI network-api:local
 docker run -d --name web --network network-insights -p 8080:8080 \
-  -e API_UPSTREAM=api:8000 network-web:local
+  network-web:local
 ```
 
 `-e MLFLOW_TRACKING_URI` passes the exported host variable into the API
@@ -147,11 +147,12 @@ container. The training example above sets `http://localhost:5000`; that URI
 does not reach a host MLflow service from inside a container. Set the variable
 to a container-reachable URL before starting. TODO: the repo does not define
 the Docker-to-MLflow network address.
-Verify both the API directly and through Nginx:
+Verify the API and the page. The Predict button does not work in this setup,
+because no gateway routes `/predict` from port `8080` to the API:
 
 ```bash
 curl --fail http://localhost:8000/health
-curl --fail http://localhost:8080/health
+curl --fail http://localhost:8080/
 curl --fail http://localhost:8000/metrics
 curl --fail http://localhost:8000/predict \
   -H 'Content-Type: application/json' \
@@ -173,7 +174,7 @@ version are available. No one-command Compose setup exists.
 | Service | Port | Routes / notes |
 |---|---:|---|
 | API | `8000` | `/health`, `/predict`, `/stats`, `/metrics`. |
-| Web / Nginx | `8080` | `/` serves the form; proxies `/health`, `/predict`, `/stats`; does not proxy `/metrics`. |
+| Web / Nginx | `8080` | `/` serves the form only. API paths are routed by the gateway. |
 | MLflow | `5000` default URI in training code | External dependency; no MLflow service or port is defined here. |
 
 ## Common troubleshooting
@@ -182,7 +183,7 @@ version are available. No one-command Compose setup exists.
 |---|---|
 | API startup fails | `MODEL_VERSION` is required. Confirm the model version, MLflow URI, and artifact access. |
 | Training cannot connect | Training defaults to `http://localhost:5000`; provide a running MLflow service and set `MLFLOW_TRACKING_URI`. |
-| Web returns proxy errors | API container must be reachable as `api:8000`, or set `API_UPSTREAM` to a reachable address. |
+| Predict returns HTTP 404 or 405 | The request reached the web container. Open the app through the gateway and check the `web` HTTPRoute in the GitOps repo. |
 | Prediction returns HTTP 422 | Use supported region/operator values and positive latency/throughput. |
 | Workflow update cannot push | Verify `GITOPS_TOKEN` access to the expected same-owner GitOps repository. |
 | Workflow does not run on workflow-file edit | Path filters mention `.yml`, but workflow files are named `.yaml`. |

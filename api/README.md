@@ -9,6 +9,7 @@ MLflow model.
 |---|---|
 | `app/main.py` | FastAPI lifecycle, endpoints, request metrics, and prediction statistics. |
 | `app/model.py` | Loads the registered model and adapts feature rows to `predict`/`predict_proba`. |
+| `app/tracing.py` | Sends OpenTelemetry traces when an OTLP endpoint is set. |
 | `app/schemas.py` | Pydantic input/output models. |
 | `requirements.txt` | Pinned runtime dependencies. |
 | `Dockerfile` | Multi-stage Python image; runs as UID `10001`. |
@@ -16,7 +17,9 @@ MLflow model.
 
 Pinned runtime packages: FastAPI `0.168.4`, Uvicorn `0.58.0`,
 `mlflow-skinny` `3.19.0`, scikit-learn `1.10.0`, skops `0.16.0`, pandas
-`3.1.2`, NumPy `2.5.5`, and `prometheus-client` `0.27.0`.
+`3.1.2`, NumPy `2.5.5`, `prometheus-client`
+`0.27.0`, OpenTelemetry SDK and OTLP HTTP exporter `1.46.2`, and the FastAPI
+instrumentation `0.67b2`.
 
 ## Startup and model flow
 
@@ -35,6 +38,8 @@ explicit tracking URI default.
 | `MODEL_VERSION` | Required | Registered version to load. |
 | `MODEL_NAME` | `drop-predictor` | Registered model name. |
 | `MLFLOW_TRACKING_URI` | Set to a reachable service | MLflow registry and artifact access. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Unset, so tracing is off | Trace receiver, such as `http://jaeger:4318`. |
+| `OTEL_SERVICE_NAME` | Set with the endpoint | Service name shown in Jaeger. |
 | `PATH` | `/venv/bin:$PATH` in image | Uses installed virtual-environment tools. |
 | `PYTHONUNBUFFERED` | `1` in image | Unbuffered Python output. |
 
@@ -73,6 +78,13 @@ per process, and resets on restart.
 There are no custom error handlers or structured logging configuration.
 Uvicorn writes normal process output. Middleware records status `500` if an
 endpoint raises before returning a response.
+
+## Tracing
+
+When `OTEL_EXPORTER_OTLP_ENDPOINT` is set, each request creates a trace. A
+`/predict` trace has a `POST /predict` span and a `model.predict` child span with
+the model version, probability and decision. `/health` and `/metrics` are not
+traced. Tests run without an endpoint, so they send nothing.
 
 ## Run and test
 

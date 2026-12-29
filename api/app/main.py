@@ -8,6 +8,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_
 
 from .model import load_model
 from .schemas import Prediction, Session
+from .tracing import setup_tracing, tracer
 
 REQUESTS = Counter("http_requests_total", "HTTP requests", ["method", "path", "status"])
 LATENCY = Histogram(
@@ -52,6 +53,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Network Quality Insights", lifespan=lifespan)
+setup_tracing(app)
 
 
 @app.middleware("http")
@@ -83,7 +85,11 @@ def health(request: Request):
 @app.post("/predict", response_model=Prediction)
 def predict(session: Session, request: Request):
     model = request.app.state.model
-    probability, dropped = model.predict(session.model_dump())
+    with tracer.start_as_current_span("model.predict") as span:
+        probability, dropped = model.predict(session.model_dump())
+        span.set_attribute("model.version", model.version)
+        span.set_attribute("prediction.probability", probability)
+        span.set_attribute("prediction.dropped", dropped)
     request.app.state.stats.record(probability, dropped)
     return Prediction(
         drop_probability=round(probability, 4),
